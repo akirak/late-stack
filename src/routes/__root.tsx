@@ -27,7 +27,7 @@ const getServerTheme = createServerFn({ method: "GET" }).handler(
 )
 
 const setServerTheme = createServerFn({ method: "POST" })
-  .inputValidator((theme: string) => theme)
+  .validator((theme: string) => theme)
   .handler(
     ({ data: theme }) => {
       setCookie("theme", theme, {
