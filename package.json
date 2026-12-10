@@ -27,7 +27,7 @@
     "@tanstack/react-router-devtools": "^1.167.4",
     "@tanstack/react-start": "^1.170.0",
     "browserslist": "^4.29.6",
-    "effect": "^3.22.4",
+    "effect": "^3.22.5",
     "expressive-code": "^0.44.4",
     "hast-util-to-jsx-runtime": "^2.3.7",
     "html-rewriter-wasm": "^0.4.1",
