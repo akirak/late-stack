@@ -4,10 +4,7 @@ import { Context, Data, Effect, Layer, Option, Schema } from "effect"
 import { LinkMetadataSchema } from "../../schemas/link-metadata"
 import { initSqliteKvs } from "../service-utils/sqlite-kvs"
 
-export class MetadataKvs extends Context.Tag("MetadataKvs")<
-  MetadataKvs,
-  Kvs
->() { }
+export class MetadataKvs extends Context.Service<MetadataKvs, Kvs>()("MetadataKvs") {}
 
 export const MetadataKvsLive = Layer.effect(
   MetadataKvs,
@@ -19,13 +16,10 @@ export class MetadataSchemaError extends Data.TaggedError("MetadataSchemaError")
   message: string
 }> { }
 
-export class MetadataCache extends Context.Tag("MetadataCache")<
-  MetadataCache,
-  {
-    readonly get: (url: string) => Effect.Effect<Option.Option<Envelope<LinkMetadata>>, KvsError | MetadataSchemaError>
-    readonly set: (url: string, metadata: LinkMetadata) => Effect.Effect<void, KvsError | MetadataSchemaError>
-  }
->() { }
+export class MetadataCache extends Context.Service<MetadataCache, {
+  readonly get: (url: string) => Effect.Effect<Option.Option<Envelope<LinkMetadata>>, KvsError | MetadataSchemaError>
+  readonly set: (url: string, metadata: LinkMetadata) => Effect.Effect<void, KvsError | MetadataSchemaError>
+}>()("MetadataCache") {}
 
 export const MetadataCacheLive = Layer.effect(
   MetadataCache,
@@ -37,9 +31,9 @@ export const MetadataCacheLive = Layer.effect(
       if (!result)
         return Option.none()
 
-      const data = yield* Schema.decodeUnknown(LinkMetadataSchema)(result.data).pipe(
+      const data = yield* Schema.decodeUnknownEffect(LinkMetadataSchema)(result.data).pipe(
         Effect.catchTag(
-          "ParseError",
+          "SchemaError",
           error => Effect.fail(new MetadataSchemaError({
             url,
             message: `Failed to decode OGP metadata: ${error.message}`,
@@ -54,10 +48,10 @@ export const MetadataCacheLive = Layer.effect(
     })
 
     const set = (url: string, metadata: LinkMetadata) =>
-      Schema.encodeUnknown(LinkMetadataSchema)(metadata).pipe(
+      Schema.encodeUnknownEffect(LinkMetadataSchema)(metadata).pipe(
         Effect.andThen(encoded => kvs.set(url, encoded)),
         Effect.catchTag(
-          "ParseError",
+          "SchemaError",
           error => Effect.fail(new MetadataSchemaError({
             url,
             message: `Failed to encode OGP metadata: ${error.message}`,

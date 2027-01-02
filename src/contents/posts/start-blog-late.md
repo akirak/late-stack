@@ -475,9 +475,9 @@ export const PostBuilderLive: Layer.Layer<
   Config | Path.Path | FileSystem.FileSystem | LinkMetadataService | D2
 > = Layer.effect(
   PostBuilder,
-  Effect.gen(function* (_) {
-    // Create OGP runtime
-    const ogpRuntime = yield* Effect.runtime<LinkMetadataService>()
+  Effect.gen(function* () {
+    // Capture OGP services
+    const ogpRuntime = yield* Effect.context<LinkMetadataService>()
 
     const postProcessor = unified()
       .use(remarkParse)
@@ -490,13 +490,14 @@ export const PostBuilderLive: Layer.Layer<
 
 ```ts title="remarkLink.ts"
 import type { LinkMetadata } from "../../schemas/link-metadata"
-import { Effect, Match, Option, Runtime, Schema } from "effect"
+import type { Context } from "effect"
+import { Effect, Match, Option, Schema } from "effect"
 import { visit } from "unist-util-visit"
 import { ExternalUrlParser } from "../../schemas/external-url"
 import { LinkMetadataService } from "../link-metadata/layer"
 
 export interface RemarkLinkOptions {
-  runtime?: Runtime.Runtime<LinkMetadataService>
+  runtime?: Context.Context<LinkMetadataService>
 }
 
 function remarkLink(options?: RemarkLinkOptions) {
@@ -513,17 +514,15 @@ function remarkLink(options?: RemarkLinkOptions) {
     // Fetch OGP metadata for all collected links
     if (runtime && linkNodes.length > 0) {
       const effects = linkNodes.map(({ source }) =>
-        LinkMetadataService.pipe(
-          Effect.andThen(
-            service =>
-              service.get(source.metadataUrl).pipe(
-                Effect.map(result => ({ url: source.metadataUrl, result })),
-              ),
-          ),
+        LinkMetadataService.use(
+          service =>
+            service.get(source.metadataUrl).pipe(
+              Effect.map(result => ({ url: source.metadataUrl, result })),
+            ),
         ),
       )
 
-      const results = await Runtime.runPromise(runtime)(
+      const results = await Effect.runPromiseWith(runtime)(
         Effect.all(effects, { concurrency: 5 }),
       )
 

@@ -1,10 +1,10 @@
 import { Schema } from "effect"
 import { LanguageIdSchema } from "./common"
 
-export const SocialSiteSchema = Schema.Literal(
+export const SocialSiteSchema = Schema.Literals([
   "github",
   "bluesky",
-)
+])
 
 export type SocialSiteId = typeof SocialSiteSchema.Type
 

@@ -232,7 +232,7 @@ The `MetadataFetcher` (`src/dev/link-metadata/fetcher.ts`) implements robust HTM
 - 1 MiB response size limit
 - Up to 5 retries with exponential backoff
 - Only accepts HTTP(S) URLs
-- Uses `@effect/platform` HTTP client
+- Uses the `effect/http` HTTP client
 
 **HTML parsing with `html-rewriter-wasm`:**
 

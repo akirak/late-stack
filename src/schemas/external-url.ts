@@ -1,4 +1,4 @@
-import { ParseResult, Schema } from "effect"
+import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect"
 
 const TWEET_STATUS_ID_RE = /\/status\/(\d+)/
 const TWEET_URL_RE = /https?:\/\/(?:www\.)?(?:x|twitter)\.com\/(?:#!\/)?(\w+)\/status(?:es)?\/(\d+)/
@@ -46,102 +46,79 @@ export class GenericExternalSource extends Schema.TaggedClass<GenericExternalSou
   }
 }
 
-const TweetUrlParser = Schema.transformOrFail(
-  Schema.String,
-  TwitterTweetSource,
-  {
-    strict: true,
-    decode: (url, _, ast) => {
-      const match = url.match(TWEET_URL_RE)
-      if (match && match[1] && match[2]) {
-        const tweetUrl = `https://twitter.com/${match[1]}/status/${match[2]}`
-        return ParseResult.succeed(new TwitterTweetSource({
-          tweetUrl,
-        }))
-      }
-
-      return ParseResult.fail(
-        new ParseResult.Type(
-          ast,
-          url,
-          "Invalid Tweet URL format",
-        ),
-      )
-    },
-    encode: (input, _options, ast) =>
-      ParseResult.fail(
-        new ParseResult.Forbidden(
-          ast,
-          input,
-          "Cannot convert back to a string",
-        ),
-      ),
-  },
-)
-
-const YoutubeVideoUrlParser = Schema.transformOrFail(
-  Schema.String,
-  YoutubeVideoSource,
-  {
-    strict: true,
-    decode: (url, _, ast) => {
-      const patterns = [
-        YOUTUBE_URL_RE,
-        YOUTUBE_V_URL_RE,
-      ]
-
-      for (const pattern of patterns) {
-        const match = url.match(pattern)
-        if (match && match[1]) {
-          const id = match[1]
-          return ParseResult.succeed(new YoutubeVideoSource({
-            id,
+const TweetUrlParser = Schema.String.pipe(
+  Schema.decodeTo(
+    TwitterTweetSource,
+    {
+      decode: SchemaGetter.transformEffect((url: string) => {
+        const match = url.match(TWEET_URL_RE)
+        if (match && match[1] && match[2]) {
+          const tweetUrl = `https://twitter.com/${match[1]}/status/${match[2]}`
+          return Effect.succeed(new TwitterTweetSource({
+            tweetUrl,
           }))
         }
-      }
 
-      return ParseResult.fail(
-        new ParseResult.Type(
-          ast,
-          url,
-          "Invalid YouTube URL format",
-        ),
-      )
+        return Effect.fail(
+          new SchemaIssue.InvalidValue(
+            { message: "Invalid Tweet URL format" },
+            url,
+          ),
+        )
+      }),
+      encode: SchemaGetter.forbidden(() => "Cannot convert back to a string"),
     },
-    encode: (input, _options, ast) =>
-      ParseResult.fail(
-        new ParseResult.Forbidden(
-          ast,
-          input,
-          "Cannot convert back to a string",
-        ),
-      ),
-  },
+  ),
 )
 
-const GenericExternalUrlParser = Schema.transformOrFail(
-  Schema.String,
-  GenericExternalSource,
-  {
-    strict: true,
-    decode: url => ParseResult.succeed(new GenericExternalSource({
-      url,
-    })),
-    encode: (input, _options, ast) =>
-      ParseResult.fail(
-        new ParseResult.Forbidden(
-          ast,
-          input,
-          "Cannot convert back to a string",
-        ),
-      ),
-  },
+const YoutubeVideoUrlParser = Schema.String.pipe(
+  Schema.decodeTo(
+    YoutubeVideoSource,
+    {
+      decode: SchemaGetter.transformEffect((url: string) => {
+        const patterns = [
+          YOUTUBE_URL_RE,
+          YOUTUBE_V_URL_RE,
+        ]
+
+        for (const pattern of patterns) {
+          const match = url.match(pattern)
+          if (match && match[1]) {
+            const id = match[1]
+            return Effect.succeed(new YoutubeVideoSource({
+              id,
+            }))
+          }
+        }
+
+        return Effect.fail(
+          new SchemaIssue.InvalidValue(
+            { message: "Invalid YouTube URL format" },
+            url,
+          ),
+        )
+      }),
+      encode: SchemaGetter.forbidden(() => "Cannot convert back to a string"),
+    },
+  ),
+)
+
+const GenericExternalUrlParser = Schema.String.pipe(
+  Schema.decodeTo(
+    GenericExternalSource,
+    {
+      decode: SchemaGetter.transform((url: string) => new GenericExternalSource({
+        url,
+      })),
+      encode: SchemaGetter.forbidden(() => "Cannot convert back to a string"),
+    },
+  ),
 )
 
 // All subtypes should have a field named `metadataUrl` which is used to fetch
 // OGP metadata
-export const ExternalUrlParser = Schema.Union(
+export const ExternalUrlParser = Schema.Union([
   TweetUrlParser,
   YoutubeVideoUrlParser,
   GenericExternalUrlParser,
-)
+])

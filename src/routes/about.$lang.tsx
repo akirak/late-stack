@@ -1,3 +1,4 @@
+import type { LanguageId } from "@/schemas/common"
 import { createFileRoute } from "@tanstack/react-router"
 import * as React from "react"
 import { getProfile } from "@/collections/about/server"
@@ -11,7 +12,7 @@ import { pageMeta } from "@/utils/seo"
 
 export const Route = createFileRoute("/about/$lang")({
   component: AboutComponent,
-  loader: ({ params }) => getProfile(params),
+  loader: ({ params }) => getProfile({ lang: params.lang as LanguageId }),
   head: ({ loaderData, params }) => ({
     meta: pageMeta({
       ogType: "article",

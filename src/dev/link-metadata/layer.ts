@@ -1,17 +1,14 @@
 import type { LinkMetadata } from "../../schemas/link-metadata"
 import type { KvsError } from "../service-utils/kvs"
 import type { MetadataSchemaError } from "./cache"
-import { Context, Effect, Either, Layer, Option } from "effect"
+import { Context, Effect, Layer, Option, Result } from "effect"
 import { MetadataCache, MetadataCacheLive } from "./cache"
 import { MetadataFetcher, MetadataFetcherLive } from "./fetcher"
 
-export class LinkMetadataService extends Context.Tag("app/LinkMetadataService")<
-  LinkMetadataService,
-  {
-    readonly get: (url: string) =>
-    Effect.Effect<Option.Option<LinkMetadata>, KvsError | MetadataSchemaError>
-  }
->() { }
+export class LinkMetadataService extends Context.Service<LinkMetadataService, {
+  readonly get: (url: string) =>
+  Effect.Effect<Option.Option<LinkMetadata>, KvsError | MetadataSchemaError>
+}>()("app/LinkMetadataService") {}
 
 export const LinkMetadataServiceLive = Layer.effect(
   LinkMetadataService,
@@ -39,13 +36,13 @@ export const LinkMetadataServiceLive = Layer.effect(
 
           // Fetch fresh data
           const freshResult = yield* fetcher.fetch(url).pipe(
-            Effect.either,
+            Effect.result,
           )
 
-          if (Either.isRight(freshResult)) {
+          if (Result.isSuccess(freshResult)) {
             // Save to cache
-            yield* cache.set(url, freshResult.right)
-            return Option.some(freshResult.right)
+            yield* cache.set(url, freshResult.success)
+            return Option.some(freshResult.success)
           }
 
           // If fetch failed but we have stale data, return it

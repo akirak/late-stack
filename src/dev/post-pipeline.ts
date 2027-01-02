@@ -1,13 +1,12 @@
-import type { ConfigError } from "effect/ConfigError"
+import type { ConfigError } from "effect/Config"
 import type { D2 } from "./commands/d2"
 import type { LinkMetadataService } from "./link-metadata/layer"
 import type { OembedService } from "./oembed/layer"
 import type { RouteUpdate } from "./types"
 import type { PostMetadata } from "@/collections/posts/list/types"
 import { TextEncoder } from "node:util"
-import { FileSystem, Path } from "@effect/platform"
 import { pluginCollapsibleSections } from "@expressive-code/plugin-collapsible-sections"
-import { Array, Console, Context, Effect, Layer, Option, Order, pipe, Schema, Stream } from "effect"
+import { Array, Console, Context, Effect, FileSystem, Layer, Option, Order, Path, pipe, Schema, Stream } from "effect"
 import GithubSlugger from "github-slugger"
 import matter from "gray-matter"
 import { toString as hastUtilToString } from "hast-util-to-string"
@@ -37,17 +36,11 @@ type FileHandler = (filePath: string) => Effect.Effect<RouteUpdate[], Error, nev
 const ADMONITION_CLASS_RE = /^admonition/
 const HTTP_URL_RE = /^https?:\/\//
 
-export class PostBuilder extends Context.Tag("PostBuilder")<PostBuilder, {
+export class PostBuilder extends Context.Service<PostBuilder, {
   readonly buildPost: FileHandler
   readonly deletePost: FileHandler
   readonly buildAllPosts: Effect.Effect<void, Error, never>
-}>() { }
-
-const byOptionalDateDescending = Option.getOrder(
-  Order.reverse(
-    Order.Date,
-  ),
-)
+}>()("PostBuilder") {}
 
 export const PostBuilderLive: Layer.Layer<
   PostBuilder,
@@ -55,16 +48,16 @@ export const PostBuilderLive: Layer.Layer<
   Config | Path.Path | FileSystem.FileSystem | LinkMetadataService | OembedService | D2
 > = Layer.effect(
   PostBuilder,
-  Effect.gen(function* (_) {
+  Effect.gen(function* () {
     const config = yield* Config
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
 
     // Create runtime for link metadata and oembed services
-    const linkRuntime = yield* Effect.runtime<LinkMetadataService | OembedService>()
+    const linkRuntime = yield* Effect.context<LinkMetadataService | OembedService>()
 
     // Create D2 runtime
-    const d2Runtime = yield* Effect.runtime<D2>()
+    const d2Runtime = yield* Effect.context<D2>()
 
     const postContentDir = path.join(config.contentDir, "posts")
     const postOutDir = path.join(config.outDir, "posts")
@@ -80,7 +73,10 @@ export const PostBuilderLive: Layer.Layer<
     const writePostList = Effect.gen(function* () {
       postList = pipe(
         postList,
-        Array.sortWith((x: PostMetadata) => Option.fromNullable(x.publicationDate), byOptionalDateDescending),
+        Array.sortWith(
+          (x: PostMetadata) => x.publicationDate?.getTime() ?? Number.NEGATIVE_INFINITY,
+          Order.flip(Order.Number),
+        ),
       )
       const sink = fs.sink(postIndexFile, {
         flag: "w",
@@ -90,16 +86,16 @@ export const PostBuilderLive: Layer.Layer<
         postList,
         Stream.fromIterable,
         // Convert Option to null, etc.
-        Stream.mapEffect(Schema.encode(PostMetadataSchema)),
+        Stream.mapEffect(meta => Schema.encodeEffect(PostMetadataSchema)(meta)),
         Stream.map(encodedMeta => encoder.encode(`${JSON.stringify(encodedMeta)}\n`)),
         Stream.run(sink),
       )
     }).pipe(
-      Effect.tapErrorCause(Effect.logError),
-      Effect.catchTags({
-        BadArgument: _E => Effect.fail(new Error(`Error while writing the post list: BadArgument`)),
-        SystemError: _E => Effect.fail(new Error(`Error while writing the post list: SystemError`)),
-      }),
+      Effect.tapCause(Effect.logError),
+      Effect.catchTag(
+        "PlatformError",
+        error => Effect.fail(new Error(`Error while writing the post list: ${error.reason._tag}`)),
+      ),
     )
 
     const getSlug = (filename: string) =>
@@ -260,7 +256,7 @@ export const PostBuilderLive: Layer.Layer<
       })
 
       try {
-        const metadataSansRT = yield* Schema.decodeUnknown(PostMetadataHeaderSchema)({
+        const metadataSansRT = yield* Schema.decodeUnknownEffect(PostMetadataHeaderSchema)({
           fileName: path.basename(filePath),
           slug: getSlug(filePath),
           ...doc.data,
@@ -292,14 +288,17 @@ export const PostBuilderLive: Layer.Layer<
         throw new Error(`Validation failed for file: ${filePath}\n${JSON.stringify(e, null, 2)}`)
       }
     }).pipe(
-      Effect.catchTags({
-        BadArgument: _E => Effect.fail(new Error(`Error while processing a post: BadArgument`)),
-        SystemError: _E => Effect.fail(new Error(`Error while processing a post: SystemError`)),
-        ParseError: error => Effect.fail(new PostError({
+      Effect.catchTag(
+        "PlatformError",
+        error => Effect.fail(new Error(`Error while processing a post: ${error.reason._tag}`)),
+      ),
+      Effect.catchTag(
+        "SchemaError",
+        error => Effect.fail(new PostError({
           filePath,
           message: `${error._tag}\n${error.message}`,
         })),
-      }),
+      ),
       Effect.catchTag(
         "PostError",
         error => config.production
@@ -315,34 +314,35 @@ export const PostBuilderLive: Layer.Layer<
               Effect.as(Option.none() as Option.Option<PostMetadata>),
             ),
       ),
-      Effect.tapErrorCause(Effect.logError),
+      Effect.tapCause(Effect.logError),
     )
 
     const buildAllPosts = Effect.gen(function* () {
       postList = []
       yield* fs.makeDirectory(postOutDir, { recursive: true }).pipe(
-        Effect.tapErrorCause(Effect.logError),
-        Effect.catchTags({
-          BadArgument: _E => Effect.fail(new Error(`Error while making a directory: BadArgument`)),
-          SystemError: _E => Effect.fail(new Error(`Error while making a directory: SystemError`)),
-        }),
+        Effect.tapCause(Effect.logError),
+        Effect.catchTag(
+          "PlatformError",
+          error => Effect.fail(new Error(`Error while making a directory: ${error.reason._tag}`)),
+        ),
       )
       yield* fs.readDirectory(postContentDir).pipe(
-        Effect.tapErrorCause(Effect.logError),
-        Effect.catchIf(
-          error => error._tag === "BadArgument" || error._tag === "SystemError",
+        Effect.tapCause(Effect.logError),
+        Effect.catchTag(
+          "PlatformError",
           () => Effect.fail(new Error(`Error while reading a directory: PlatformError`)),
         ),
         Effect.tap(files => Console.log(`Processing ${files.length} posts...`)),
-        Effect.map(files =>
-          files.map(fileName => processPost(path.join(postContentDir, fileName))),
-        ),
-        Effect.andThen(Effect.all),
-        Effect.map(Array.filterMap(x => x)),
-        Effect.tap(posts =>
-          Effect.fail(new Error("Build fails if there is no post to publish.")).pipe(
-            Effect.when(() => posts.length === 0),
+        Effect.flatMap(files =>
+          Effect.all(
+            files.map(fileName => processPost(path.join(postContentDir, fileName))),
           ),
+        ),
+        Effect.map(posts => Array.getSomes(posts)),
+        Effect.tap(posts =>
+          posts.length === 0
+            ? Effect.fail(new Error("Build fails if there is no post to publish."))
+            : Effect.void,
         ),
         Effect.tap(posts => Effect.gen(function* () {
           postList = posts

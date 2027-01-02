@@ -1,10 +1,8 @@
-import type { Scope } from "effect"
 import type { RouteUpdate } from "./types"
 import * as path from "node:path"
-import { FileSystem, Path } from "@effect/platform"
-import { NodeCommandExecutor, NodeFileSystem, NodeHttpClient, NodePath } from "@effect/platform-node"
+import { NodeChildProcessSpawner, NodeFileSystem, NodeHttpClient, NodePath } from "@effect/platform-node"
 import * as NodeSqlite from "@effect/sql-sqlite-node"
-import { Console, Context, Effect, Layer, Match, pipe, Queue, Ref, Stream, String } from "effect"
+import { Console, Context, Effect, FileSystem, Layer, Match, Path, pipe, Queue, Ref, Stream, String } from "effect"
 import { D2 } from "./commands/d2"
 import { LinkMetadataServiceLive } from "./link-metadata/layer"
 import { OembedServiceLive } from "./oembed/layer"
@@ -13,11 +11,11 @@ import { PostBuilder, PostBuilderLive } from "./post-pipeline"
 
 type Callback = (updates: RouteUpdate[]) => void
 
-export class Pipeline extends Context.Tag("Pipeline")<Pipeline, {
+export class Pipeline extends Context.Service<Pipeline, {
   readonly handleFileChange: (filePath: string, callback?: Callback) => Effect.Effect<void, Error, never>
   readonly handleFileDeletion: (filePath: string, callback?: Callback) => Effect.Effect<void, Error, never>
   readonly buildAll: Effect.Effect<void, Error, never>
-}>() { }
+}>()("Pipeline") {}
 
 type Handler = (filePath: string) => Effect.Effect<RouteUpdate[], Error, never>
 
@@ -32,10 +30,10 @@ interface FileEvent {
 export const PipelineLive: Layer.Layer<
   Pipeline,
   Error,
-  Config | FileSystem.FileSystem | Path.Path | PostBuilder | Scope.Scope
-> = Layer.scoped(
+  Config | FileSystem.FileSystem | Path.Path | PostBuilder
+> = Layer.effect(
   Pipeline,
-  Effect.gen(function* (_) {
+  Effect.gen(function* () {
     yield* Console.log("Instantiating the build pipeline")
 
     const config = yield* Config
@@ -69,18 +67,18 @@ export const PipelineLive: Layer.Layer<
       force: true,
       recursive: true,
     }).pipe(
-      Effect.tapErrorCause(Effect.logError),
-      Effect.catchIf(
-        error => error._tag === "BadArgument" || error._tag === "SystemError",
+      Effect.tapCause(Effect.logError),
+      Effect.catchTag(
+        "PlatformError",
         () => Effect.fail(new Error(`Error during cleanup: PlatformError`)),
       ),
     )
 
     const ensureOutDirectory = fs.makeDirectory(config.outDir, { recursive: true })
       .pipe(
-        Effect.tapErrorCause(Effect.logError),
-        Effect.catchIf(
-          error => error._tag === "BadArgument" || error._tag === "SystemError",
+        Effect.tapCause(Effect.logError),
+        Effect.catchTag(
+          "PlatformError",
           () => Effect.fail(new Error(`Error creating a directory: PlatformError`)),
         ),
       )
@@ -135,21 +133,21 @@ export const PipelineLive: Layer.Layer<
         type_: "change",
         filePath,
         callback,
-      }),
+      }).pipe(Effect.asVoid),
       handleFileDeletion: (filePath, callback) => Queue.offer(queue, {
         type_: "remove",
         filePath,
         callback,
-      }),
+      }).pipe(Effect.asVoid),
       buildAll: Effect.gen(function* () {
+        if (yield* Ref.get(allBuildingOrBuilt)) {
+          return
+        }
         yield* Ref.set(allBuildingOrBuilt, true)
-        yield* buildAll
-      }).pipe(
-        Effect.tapError(_ => Ref.set(allBuildingOrBuilt, false)),
-        Effect.unlessEffect(
-          Ref.get(allBuildingOrBuilt),
-        ),
-      ),
+        yield* buildAll.pipe(
+          Effect.tapError(_ => Ref.set(allBuildingOrBuilt, false)),
+        )
+      }),
     } as const
   }),
 )
@@ -165,12 +163,11 @@ export function makePipelineLayer(config: {
   )
 
   const linkMetadataLayer = LinkMetadataServiceLive.pipe(
-    Layer.provide(
-      NodeSqlite.SqliteClient.layer({
+    Layer.provide(NodeSqlite.SqliteClient.layer({
         filename: path.join(config.outDir, "og.sqlite"),
       }),
     ),
-    Layer.provide(NodeHttpClient.layer),
+    Layer.provide(NodeHttpClient.layerNodeHttp),
   )
 
   const oembedLayer = OembedServiceLive.pipe(
@@ -179,22 +176,21 @@ export function makePipelineLayer(config: {
         filename: path.join(config.outDir, "oembed.sqlite"),
       }),
     ),
-    Layer.provide(NodeHttpClient.layer),
+    Layer.provide(NodeHttpClient.layerNodeHttp),
     Layer.provide(configLayer),
   )
 
   const postBuilderLayer = PostBuilderLive.pipe(
     Layer.provide(linkMetadataLayer),
     Layer.provide(oembedLayer),
-    Layer.provide(D2.Default),
+    Layer.provide(D2.layer),
   )
 
   return PipelineLive.pipe(
     Layer.provide(postBuilderLayer),
     Layer.provide(configLayer),
-    Layer.provide(NodeCommandExecutor.layer),
+    Layer.provide(NodeChildProcessSpawner.layer),
     Layer.provide(NodeFileSystem.layer),
     Layer.provide(NodePath.layer),
-    Layer.provide(Layer.scope),
   )
 }
