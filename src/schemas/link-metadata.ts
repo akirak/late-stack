@@ -1,10 +1,11 @@
 import * as crypto from "node:crypto"
-import { Option, ParseResult, pipe, Schema } from "effect"
+import { Effect, Option, pipe, Schema, SchemaGetter, SchemaIssue } from "effect"
+import { optionalNullable } from "./common"
 
 export const OgType = Schema.String.pipe(
-  Schema.pattern(
+  Schema.check(
     // Reject malicious inputs
-    /^[a-z][\w-]{0,49}(?:\.[a-z][\w-]{0,49}){0,4}$/i,
+    Schema.isPattern(/^[a-z][\w-]{0,49}(?:\.[a-z][\w-]{0,49}){0,4}$/i),
   ),
 )
 
@@ -25,84 +26,75 @@ export class LinkMetadata extends Schema.TaggedClass<LinkMetadata>()("app/LinkMe
   ogType: Schema.optional(OgType),
 }) {}
 
-export const LinkMetadataSchema = Schema.asSchema(LinkMetadata)
+export const LinkMetadataSchema = Schema.revealCodec(LinkMetadata)
 
-export const RawHtmlMetadata = Schema.Record({
-  key: Schema.String,
-  value: Schema.String,
-})
+export const RawHtmlMetadata = Schema.Record(Schema.String, Schema.String)
 
 /**
  * Parsing metadata from HTML meta tags.
  *
  * See <https://web-toolbox.dev/en/tools/ogp-checker>
  */
-export const OgpMetadataFromHtml = Schema.transformOrFail(
-  RawHtmlMetadata,
-  LinkMetadataSchema,
-  {
-    strict: true,
-    decode: (record, _, ast) => {
-      try {
-        const imageWidth = pipe(
-          Option.fromNullable(record["og:image:width"]),
-          Option.map(Schema.decodeUnknownSync(Schema.NumberFromString)),
-          Option.getOrUndefined,
-        )
-        const imageHeight = pipe(
-          Option.fromNullable(record["og:image:height"]),
-          Option.map(Schema.decodeUnknownSync(Schema.NumberFromString)),
-          Option.getOrUndefined,
-        )
-        const canonical = pipe(
-          Option.fromNullable(record["og:url"] || record["twitter:url"] || record.canonical),
-          Option.map(Schema.decodeUnknownSync(Schema.URL)),
-          Option.map(url => url.toString()),
-          Option.getOrUndefined,
-        )
-        const image = pipe(
-          Option.fromNullable(record["og:image"] || record["twitter:image"]),
-          Option.map(Schema.decodeUnknownSync(Schema.URL)),
-          Option.map(url => url.toString()),
-          Option.getOrUndefined,
-        )
-        const ogType = pipe(
-          Option.fromNullable(record["og:type"]),
-          Option.map(Schema.decodeUnknownSync(OgType)),
-          Option.getOrUndefined,
-        )
+export const OgpMetadataFromHtml = RawHtmlMetadata.pipe(
+  Schema.decodeTo(
+    LinkMetadataSchema,
+    {
+      decode: SchemaGetter.transformEffect((record: Record<string, string>) => {
+        try {
+          const imageWidth = pipe(
+            Option.fromNullishOr(record["og:image:width"]),
+            Option.map(Schema.decodeUnknownSync(Schema.NumberFromString)),
+            Option.getOrUndefined,
+          )
+          const imageHeight = pipe(
+            Option.fromNullishOr(record["og:image:height"]),
+            Option.map(Schema.decodeUnknownSync(Schema.NumberFromString)),
+            Option.getOrUndefined,
+          )
+          const canonical = pipe(
+            Option.fromNullishOr(record["og:url"] || record["twitter:url"] || record.canonical),
+            Option.map(Schema.decodeUnknownSync(Schema.URL)),
+            Option.map(url => url.toString()),
+            Option.getOrUndefined,
+          )
+          const image = pipe(
+            Option.fromNullishOr(record["og:image"] || record["twitter:image"]),
+            Option.map(Schema.decodeUnknownSync(Schema.URL)),
+            Option.map(url => url.toString()),
+            Option.getOrUndefined,
+          )
+          const ogType = pipe(
+            Option.fromNullishOr(record["og:type"]),
+            Option.map(Schema.decodeUnknownSync(OgType)),
+            Option.getOrUndefined,
+          )
 
-        return ParseResult.succeed(new LinkMetadata({
-          canonical,
-          title: record["og:title"] || record["twitter:title"] || record.title,
-          siteName: record["og:site_name"],
-          description: record["og:description"] || record["twitter:description"] || record.description,
-          image,
-          imageAlt: record["og:image:alt"],
-          imageWidth,
-          imageHeight,
-          ogType,
-        }))
-      }
-      catch (error) {
-        return ParseResult.fail(
-          new ParseResult.Type(
-            ast,
-            record,
-            `Failed to decode OGP metadata from HTML: ${error instanceof Error ? error.message : String(error)}`,
-          ),
-        )
-      }
+          return Effect.succeed(new LinkMetadata({
+            canonical,
+            title: record["og:title"] || record["twitter:title"] || record.title,
+            siteName: record["og:site_name"],
+            description: record["og:description"] || record["twitter:description"] || record.description,
+            image,
+            imageAlt: record["og:image:alt"],
+            imageWidth,
+            imageHeight,
+            ogType,
+          }))
+        }
+        catch (error) {
+          return Effect.fail(
+            new SchemaIssue.InvalidValue(
+              {
+                message: `Failed to decode OGP metadata from HTML: ${error instanceof Error ? error.message : String(error)}`,
+              },
+              record,
+            ),
+          )
+        }
+      }),
+      encode: SchemaGetter.forbidden(() => "Cannot convert back to JSON"),
     },
-    encode: (meta, _options, ast) =>
-      ParseResult.fail(
-        new ParseResult.Forbidden(
-          ast,
-          meta,
-          "Cannot convert back to JSON",
-        ),
-      ),
-  },
+  ),
 )
 
 /**
@@ -112,40 +104,20 @@ export const OgpMetadataFromHtml = Schema.transformOrFail(
  */
 export class Oembed extends Schema.TaggedClass<Oembed>()("app/Oembed", {
   url: Schema.String,
-  author_name: Schema.optionalWith(Schema.String, {
-    nullable: true,
-  }),
-  author_url: Schema.optionalWith(Schema.String, {
-    nullable: true,
-  }),
-  html: Schema.optionalWith(Schema.String, {
-    nullable: true,
-  }),
-  width: Schema.optionalWith(Schema.Number, {
-    nullable: true,
-  }),
-  height: Schema.optionalWith(Schema.Number, {
-    nullable: true,
-  }),
+  author_name: optionalNullable(Schema.String),
+  author_url: optionalNullable(Schema.String),
+  html: optionalNullable(Schema.String),
+  width: optionalNullable(Schema.Number),
+  height: optionalNullable(Schema.Number),
   type: Schema.String,
-  cache_age: Schema.optionalWith(Schema.String, {
-    nullable: true,
-  }),
+  cache_age: optionalNullable(Schema.String),
   provider_name: Schema.String,
   provider_url: Schema.String,
   version: Schema.String,
-  title: Schema.optionalWith(Schema.String, {
-    nullable: true,
-  }),
-  thumbnail_url: Schema.optionalWith(Schema.String, {
-    nullable: true,
-  }),
-  thumbnail_width: Schema.optionalWith(Schema.Number, {
-    nullable: true,
-  }),
-  thumbnail_height: Schema.optionalWith(Schema.Number, {
-    nullable: true,
-  }),
+  title: optionalNullable(Schema.String),
+  thumbnail_url: optionalNullable(Schema.String),
+  thumbnail_width: optionalNullable(Schema.Number),
+  thumbnail_height: optionalNullable(Schema.Number),
 }) {
   /**
    * Calculate a unique embed ID based on the HTML content
@@ -159,4 +131,4 @@ export class Oembed extends Schema.TaggedClass<Oembed>()("app/Oembed", {
   }
 }
 
-export const OembedSchema = Schema.asSchema(Oembed)
+export const OembedSchema = Schema.revealCodec(Oembed)

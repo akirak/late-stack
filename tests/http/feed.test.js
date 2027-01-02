@@ -29,12 +29,12 @@ function waitForServer(url, startedAt = Date.now()) {
   return Effect.tryPromise(() => fetch(url)).pipe(
     Effect.filterOrFail(response => response.ok, response => new Error(`Server returned status ${response.status} while waiting for ${url}`)),
     Effect.asVoid,
-    Effect.catchAll(() => {
+    Effect.catch(() => {
       if (Date.now() - startedAt >= SERVER_TIMEOUT_MS)
         return Effect.fail(new Error(`Timed out waiting for server at ${url}`))
 
       return Effect.sleep(SERVER_POLL_INTERVAL).pipe(
-        Effect.zipRight(waitForServer(url, startedAt)),
+        Effect.andThen(waitForServer(url, startedAt)),
       )
     }),
   )
@@ -153,7 +153,7 @@ const program = Effect.scoped(
 
 const exitCode = await Effect.runPromise(
   program.pipe(
-    Effect.catchAllCause((cause) => {
+    Effect.catchCause((cause) => {
       console.error(cause)
       return Effect.succeed(1)
     }),

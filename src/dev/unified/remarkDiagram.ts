@@ -1,12 +1,13 @@
 import type GithubSlugger from "github-slugger"
 import type { Loc } from "../error"
-import { Effect, Runtime } from "effect"
+import type { Context } from "effect"
+import { Effect } from "effect"
 import { visit } from "unist-util-visit"
 import { D2 } from "../commands/d2"
 import { RemarkPluginDataError } from "../error"
 
 export interface RemarkDiagramOptions {
-  runtime?: Runtime.Runtime<D2>
+  runtime?: Context.Context<D2>
   slugger: GithubSlugger
 }
 
@@ -82,13 +83,8 @@ function remarkDiagram(options: RemarkDiagramOptions) {
         try {
           switch (context.lang) {
             case "d2": {
-              const svg = await Runtime.runPromise(runtime)(
-                D2.pipe(
-                  Effect.andThen(service =>
-                    service.renderSvg(context.code, { noXMLTag: true }),
-                  ),
-                  Effect.scoped,
-                ),
+              const svg = await Effect.runPromiseWith(runtime)(
+                D2.use(service => service.renderSvg(context.code, { noXMLTag: true })),
               )
               setDiagramSvg(context.node, {
                 svg,

@@ -1,5 +1,6 @@
 import type GithubSlugger from "github-slugger"
-import { Effect, Match, Option, Runtime, Schema } from "effect"
+import type { Context } from "effect"
+import { Effect, Match, Option, Schema } from "effect"
 import { visit } from "unist-util-visit"
 import { ExternalUrlParser } from "../../schemas/external-url"
 import { LinkMetadata, Oembed } from "../../schemas/link-metadata"
@@ -82,7 +83,7 @@ const makeLinkBlock = Match.type<typeof ExternalUrlParser.Type>().pipe(
 )
 
 export interface RemarkLinkOptions {
-  runtime?: Runtime.Runtime<LinkMetadataService | OembedService>
+  runtime?: Context.Context<LinkMetadataService | OembedService>
   slugger: GithubSlugger
 }
 
@@ -187,25 +188,24 @@ function remarkLink(options?: RemarkLinkOptions) {
     // Fetch OGP metadata for all collected links
     if (runtime && linkNodes.length > 0) {
       const effects = linkNodes.map(({ source }) => Match.value(source).pipe(
-        Match.tag("app/TwitterTweetSource", source => OembedService.pipe(
-          Effect.andThen(
+        Match.tag(
+          "app/TwitterTweetSource",
+          source => OembedService.use(
             service =>
               service.get(source.oembedUrl).pipe(
                 Effect.map(result => [source.metadataUrl, result] as [string, Option.Option<Oembed> | Option.Option<LinkMetadata>]),
               ),
           ),
-        )),
-        Match.orElse(source => LinkMetadataService.pipe(
-          Effect.andThen(
-            service =>
-              service.get(source.metadataUrl).pipe(
-                Effect.map(result => [source.metadataUrl, result] as [string, Option.Option<Oembed> | Option.Option<LinkMetadata>]),
-              ),
-          ),
+        ),
+        Match.orElse(source => LinkMetadataService.use(
+          service =>
+            service.get(source.metadataUrl).pipe(
+              Effect.map(result => [source.metadataUrl, result] as [string, Option.Option<Oembed> | Option.Option<LinkMetadata>]),
+            ),
         )),
       ))
 
-      const results = await Runtime.runPromise(runtime)(
+      const results = await Effect.runPromiseWith(runtime)(
         Effect.all(effects, { concurrency: 5 }),
       )
 

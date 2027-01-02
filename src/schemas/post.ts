@@ -1,5 +1,11 @@
-import { Schema } from "effect"
-import { GenericSlugSchema, LanguageIdSchema, OptionalDateSchema } from "./common"
+import { Schema, Struct } from "effect"
+import {
+  GenericSlugSchema,
+  LanguageIdSchema,
+  optionalNullable,
+  optionalNullableDefault,
+  OptionalDateSchema,
+} from "./common"
 
 export const ReadingTimeSchema = Schema.Struct({
   text: Schema.String,
@@ -20,19 +26,11 @@ export const PostSchema = Schema.Struct({
   slug: PostSlugSchema,
   title: Schema.String,
   language: LanguageIdSchema,
-  description: Schema.optionalWith(Schema.String, {
-    nullable: true,
-  }),
+  description: optionalNullable(Schema.String),
   // category: Schema.optional(Schema.String),
   // tags: Schema.Array(Schema.String),
   publicationDate: OptionalDateSchema,
-  draft: Schema.optionalWith(
-    Schema.Boolean,
-    {
-      default: () => false,
-      nullable: true,
-    },
-  ),
+  draft: optionalNullableDefault(Schema.Boolean, false),
   readingTime: ReadingTimeSchema,
   hastBody: Schema.Any,
 })
@@ -41,26 +39,30 @@ export const PostSchema = Schema.Struct({
  * Schema for the metadata of a post, excluding the body content, which is
  * stored in the index.
  */
-export const PostMetadataSchema = PostSchema.omit("hastBody")
+export const PostMetadataSchema = PostSchema.mapFields(Struct.omit(["hastBody"]))
 
 /**
  * Schema for parsing the YAML front matter of a post.
  */
-export const PostMetadataHeaderSchema = PostSchema.omit("hastBody", "readingTime").pipe(
-  Schema.filter(
-    (meta) => {
-      if (!meta.draft && (meta.description === null || meta.description === undefined)) {
-        return {
-          path: ["description"],
-          message: "A non-draft post must have a description metadata. Set the metadata, or set the draft status to true",
-        }
-      }
-      if (!meta.draft && (meta.publicationDate === null || meta.publicationDate === undefined)) {
-        return {
-          path: ["publicationDate"],
-          message: "A non-draft post must have a publicationDate metadata. Set the metadata, or set the draft status to true",
-        }
-      }
-    },
-  ),
-)
+export const PostMetadataHeaderSchema = PostSchema
+  .mapFields(Struct.omit(["hastBody", "readingTime"]))
+  .pipe(
+    Schema.check(
+      Schema.makeFilter(
+        (meta) => {
+          if (!meta.draft && meta.description == null) {
+            return {
+              path: ["description"],
+              issue: "A non-draft post must have a description metadata. Set the metadata, or set the draft status to true",
+            }
+          }
+          if (!meta.draft && meta.publicationDate == null) {
+            return {
+              path: ["publicationDate"],
+              issue: "A non-draft post must have a publicationDate metadata. Set the metadata, or set the draft status to true",
+            }
+          }
+        },
+      ),
+    ),
+  )

@@ -1,9 +1,9 @@
 import type { LinkMetadataSchema } from "../../schemas/link-metadata"
 import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from "node:zlib"
-import { HttpClient } from "@effect/platform"
 import { Context, Data, Effect, Layer, Schema } from "effect"
+import { HttpClient } from "effect/http"
 import { HTMLRewriter } from "html-rewriter-wasm"
-import { OgpMetadataFromHtml } from "../../schemas/link-metadata"
+import { LinkMetadata, OgpMetadataFromHtml } from "../../schemas/link-metadata"
 
 export class FetchError extends Data.TaggedError("FetchError")<{
   readonly url: string
@@ -16,12 +16,9 @@ export class ParseError extends Data.TaggedError("ParseError")<{
   readonly message: string
 }> { }
 
-export class MetadataFetcher extends Context.Tag("MetadataFetcher")<
-  MetadataFetcher,
-  {
-    readonly fetch: (url: string) => Effect.Effect<typeof LinkMetadataSchema.Type, FetchError | ParseError>
-  }
->() { }
+export class MetadataFetcher extends Context.Service<MetadataFetcher, {
+  readonly fetch: (url: string) => Effect.Effect<typeof LinkMetadataSchema.Type, FetchError | ParseError>
+}>()("MetadataFetcher") {}
 
 const MAX_REDIRECTS = 5
 const MAX_RETRY = 5
@@ -31,11 +28,11 @@ const MAX_BODY_SIZE = 1024 * 1024 // 1 MiB
 export const MetadataFetcherLive = Layer.effect(
   MetadataFetcher,
   Effect.gen(function* () {
-    const httpClient = yield* HttpClient.HttpClient.pipe(
-      Effect.andThen(HttpClient.followRedirects(MAX_REDIRECTS)),
-      Effect.andThen(HttpClient.retry({
+    const httpClient = (yield* HttpClient.HttpClient).pipe(
+      HttpClient.followRedirects(MAX_REDIRECTS),
+      HttpClient.retry({
         times: MAX_RETRY,
-      })),
+      }),
     )
 
     const parseHtml = async (buffer: Uint8Array<ArrayBufferLike>, baseUrl: string): Promise<typeof LinkMetadataSchema.Type> => {
@@ -113,10 +110,10 @@ export const MetadataFetcherLive = Layer.effect(
 
       const title = metadata.title || fallbackTitle
 
-      return {
+      return new LinkMetadata({
         ...metadata,
         title,
-      }
+      })
     }
 
     return {
@@ -153,7 +150,7 @@ export const MetadataFetcherLive = Layer.effect(
           }).pipe(
             Effect.timeout(TIMEOUT_MS),
             Effect.mapError((error) => {
-              if (error._tag === "TimeoutException") {
+              if (error._tag === "TimeoutError") {
                 return new FetchError({
                   url,
                   reason: "timeout",

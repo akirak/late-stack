@@ -1,3 +1,4 @@
+import type { LanguageId } from "@/schemas/common"
 import { createFileRoute } from "@tanstack/react-router"
 import { getPost } from "@/collections/posts/item/client"
 import { Toc } from "@/components/block/Toc"
@@ -11,7 +12,12 @@ import { useSticky } from "@/utils/sticky"
 
 export const Route = createFileRoute("/_blog/posts/$lang/$slug")({
   component: PostComponent,
-  loader: async ({ params }) => ({ post: await getPost(params) }),
+  loader: async ({ params }) => ({
+    post: await getPost({
+      slug: params.slug,
+      lang: params.lang as LanguageId,
+    }),
+  }),
   head: ({ loaderData }) => ({
     meta: pageMeta({
       ogType: "article",

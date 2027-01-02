@@ -1,19 +1,13 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 const DefaultLimit = 30
 
 export const PaginationSchema = Schema.Struct({
-  offset: Schema.optionalWith(
-    Schema.Number,
-    {
-      default: () => 0,
-    },
+  offset: Schema.Number.pipe(
+    Schema.withDecodingDefaultType(Effect.succeed(0)),
   ),
-  limit: Schema.optionalWith(
-    Schema.Number,
-    {
-      default: () => DefaultLimit,
-    },
+  limit: Schema.Number.pipe(
+    Schema.withDecodingDefaultType(Effect.succeed(DefaultLimit)),
   ),
 })
 

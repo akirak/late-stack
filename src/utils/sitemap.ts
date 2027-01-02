@@ -9,18 +9,20 @@
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
 import { Schema } from "effect"
 
-export const ChangeFreq = Schema.Union(
-  Schema.Literal("hourly"),
-  Schema.Literal("daily"),
-  Schema.Literal("weekly"),
-  Schema.Literal("monthly"),
-  Schema.Literal("yearly"),
-  Schema.Literal("always"),
-  Schema.Literal("never"),
-)
+export const ChangeFreq = Schema.Literals([
+  "hourly",
+  "daily",
+  "weekly",
+  "monthly",
+  "yearly",
+  "always",
+  "never",
+])
 
 export const Priority = Schema.NumberFromString.pipe(
-  Schema.filter(p => p >= 0 && p <= 1 ? undefined : "Priority must be between 0 and 1"),
+  Schema.check(
+    Schema.makeFilter(p => p >= 0 && p <= 1 ? undefined : "Priority must be between 0 and 1"),
+  ),
 )
 
 export const SitemapEntry = Schema.Struct({

@@ -1,9 +1,9 @@
-import type { SqlError } from "@effect/sql/SqlError"
+import type { SqlError } from "effect/sql/SqlError"
 import type { OembedSchemaError } from "./cache"
 import * as fs from "node:fs"
 import * as path from "node:path"
-import { HttpClient } from "@effect/platform"
-import { Context, Effect, Either, Layer, Option, Schema } from "effect"
+import { Context, Effect, Layer, Option, Result, Schema } from "effect"
+import { HttpClient } from "effect/http"
 import { Oembed } from "../../schemas/link-metadata"
 import { Config } from "../pipeline-config"
 import { OembedCache, OembedCacheLive } from "./cache"
@@ -16,12 +16,9 @@ export class OembedFetchError extends Schema.TaggedError<OembedFetchError>()("ap
   cause: Schema.optional(Schema.Unknown),
 }) {}
 
-export class OembedService extends Context.Tag("app/OembedService")<
-  OembedService,
-  {
-    readonly get: (url: string) => Effect.Effect<Option.Option<Oembed>, SqlError | OembedSchemaError | OembedFetchError>
-  }
->() {}
+export class OembedService extends Context.Service<OembedService, {
+  readonly get: (url: string) => Effect.Effect<Option.Option<Oembed>, SqlError | OembedSchemaError | OembedFetchError>
+}>()("app/OembedService") {}
 
 function saveHtmlFile(html: string, baseDir: string): Effect.Effect<void, Error> {
   return Effect.gen(function* () {
@@ -95,7 +92,7 @@ function fetchOembed(httpClient: HttpClient.HttpClient, url: string) {
         cause: error,
       })),
     )
-    return yield* Schema.decodeUnknown(Oembed)({
+    return yield* Schema.decodeUnknownEffect(Oembed)({
       _tag: "app/Oembed",
       ...(json as Record<string, unknown>),
     })
@@ -124,7 +121,7 @@ export const OembedServiceLive = Layer.effect(
           // Save HTML file as side effect for cached data too
           if (oembed.data.html) {
             yield* saveHtmlFile(oembed.data.html, config.outDir).pipe(
-              Effect.catchAll(error => Effect.logError("Failed to save HTML file for cached data", error)),
+              Effect.catch(error => Effect.logError("Failed to save HTML file for cached data", error)),
             )
           }
           return Option.some(oembed.data)
@@ -133,22 +130,22 @@ export const OembedServiceLive = Layer.effect(
 
       // Fetch fresh data
       const freshResult = yield* fetchOembed(httpClient, url).pipe(
-        Effect.either,
+        Effect.result,
       )
 
-      if (Either.isRight(freshResult)) {
+      if (Result.isSuccess(freshResult)) {
         // Save to cache
-        yield* cache.set(url, freshResult.right)
+        yield* cache.set(url, freshResult.success)
         yield* Effect.log("Saved fresh oembed data to cache", url)
 
         // Save HTML file as side effect
-        if (freshResult.right.html) {
-          yield* saveHtmlFile(freshResult.right.html, config.outDir).pipe(
-            Effect.catchAll(error => Effect.logError("Failed to save HTML file", error)),
+        if (freshResult.success.html) {
+          yield* saveHtmlFile(freshResult.success.html, config.outDir).pipe(
+            Effect.catch(error => Effect.logError("Failed to save HTML file", error)),
           )
         }
 
-        return Option.some(freshResult.right)
+        return Option.some(freshResult.success)
       }
 
       // If fetch failed but we have stale data, return it
@@ -156,7 +153,7 @@ export const OembedServiceLive = Layer.effect(
         return Option.some(cached.value.data)
       }
 
-      yield* Effect.logError("Missing oembed data", freshResult.left)
+      yield* Effect.logError("Missing oembed data", freshResult.failure)
 
       return Option.none()
     })

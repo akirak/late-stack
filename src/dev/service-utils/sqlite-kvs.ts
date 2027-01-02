@@ -1,7 +1,7 @@
-import type { SqlError } from "@effect/sql/SqlError"
+import type { SqlError } from "effect/sql/SqlError"
 import type { Kvs } from "./kvs"
-import { SqlClient, Statement } from "@effect/sql"
 import { Effect, Option } from "effect"
+import { SqlClient, Statement } from "effect/sql"
 import { KvsError } from "./kvs"
 
 function sqlErrorToKvsError(key: string, error: SqlError): KvsError {
@@ -15,7 +15,7 @@ export function initSqliteKvs(tableName: string) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
 
-    const table = Statement.unsafeFragment(tableName)
+    const table = Statement.fragment([Statement.literal(tableName)])
 
     // Initialize table
     yield* sql`
@@ -25,16 +25,16 @@ export function initSqliteKvs(tableName: string) {
         created_at TEXT NOT NULL
       )
     `.pipe(
-        Effect.catchAll(
-          _E => Effect.dieMessage("Failed to create KVS table"),
+        Effect.catch(
+          _E => Effect.die(new Error("Failed to create KVS table")),
         ),
       )
 
     yield* sql`
     CREATE INDEX IF NOT EXISTS idx_created_at ON ${table}(created_at)
     `.pipe(
-        Effect.catchAll(
-          _E => Effect.dieMessage("Failed to create KVS table"),
+        Effect.catch(
+          _E => Effect.die(new Error("Failed to create KVS table")),
         ),
       )
 
@@ -100,8 +100,8 @@ export function initSqliteKvs(tableName: string) {
       delete_,
     } satisfies Kvs
   }).pipe(
-    Effect.catchAll(
-      error => Effect.dieMessage(`Fatal error while initializing KVS: ${error}`),
+    Effect.catch(
+      error => Effect.die(new Error(`Fatal error while initializing KVS: ${error}`)),
     ),
   )
 }

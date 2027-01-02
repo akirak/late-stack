@@ -13,7 +13,7 @@ function normalizeDataPath(filePath: string): string {
  * production runtimes do not need filesystem access.
  */
 export function readDataFile(filePath: string): Option.Option<string> {
-  return Option.fromNullable(dataFiles[normalizeDataPath(filePath)])
+  return Option.fromNullishOr(dataFiles[normalizeDataPath(filePath)])
 }
 
 /**
@@ -33,7 +33,7 @@ export function readJsonDataFileSync<T>(filePath: string): Option.Option<T> {
 }
 
 export async function readJsonDataFileWithSchema<A, I>(
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   filePath: string,
 ): Promise<Option.Option<A>> {
   return readJsonDataFile(filePath)
@@ -53,7 +53,7 @@ function readJsonLines(filePath: string): unknown[] {
 
 export async function readJsonLinesDataFileFiltered<A, I>(
   filePath: string,
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   { offset, limit }: Pagination,
   predicate?: (x: A) => boolean,
 ): Promise<I[]> {
@@ -83,7 +83,7 @@ export async function readJsonLinesDataFileFiltered<A, I>(
 
 export async function readJsonLinesDataFileWithSchema<A, I>(
   filePath: string,
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   { offset, limit }: Pagination,
   predicate: (x: A) => boolean,
 ): Promise<A[]> {

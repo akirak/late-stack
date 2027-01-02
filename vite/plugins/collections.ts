@@ -1,5 +1,5 @@
-import type { PlatformError } from "@effect/platform/Error"
-import type { ConfigError } from "effect/ConfigError"
+import type { ConfigError } from "effect/Config"
+import type { PlatformError } from "effect/PlatformError"
 import type { Plugin } from "vite"
 import type { RouteUpdate } from "../../src/dev/types"
 import * as fs from "node:fs"
@@ -47,8 +47,8 @@ export function collections({ contentDir, outDir }: Options): Plugin {
   const isContentFile = String.startsWith(contentDir)
 
   const withPipeline
-    = (f: (p: typeof Pipeline.Service) => Effect.Effect<void, Error, Pipeline>) =>
-      runtime.runPromise(Pipeline.pipe(Effect.andThen(f)))
+    = (f: (p: Pipeline["Service"]) => Effect.Effect<void, Error>) =>
+      runtime.runPromise(Pipeline.use(f))
 
   return {
     name: "vite-plugin-collections",

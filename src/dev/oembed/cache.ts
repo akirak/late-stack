@@ -1,7 +1,7 @@
-import type { SqlError } from "@effect/sql/SqlError"
+import type { SqlError } from "effect/sql/SqlError"
 import type { Oembed } from "../../schemas/link-metadata"
-import { SqlClient } from "@effect/sql"
 import { Context, Effect, Layer, Option, Schema } from "effect"
+import { SqlClient } from "effect/sql"
 import { OembedSchema } from "../../schemas/link-metadata"
 
 export class OembedSchemaError extends Schema.TaggedError<OembedSchemaError>()("app/OembedSchemaError", {
@@ -9,13 +9,10 @@ export class OembedSchemaError extends Schema.TaggedError<OembedSchemaError>()("
   cause: Schema.optional(Schema.Unknown),
 }) {}
 
-export class OembedCache extends Context.Tag("app/OembedCache")<
-  OembedCache,
-  {
-    readonly get: (url: string) => Effect.Effect<Option.Option<{ data: Oembed, createdAt: Date }>, SqlError | OembedSchemaError>
-    readonly set: (url: string, data: Oembed) => Effect.Effect<void, SqlError>
-  }
->() {}
+export class OembedCache extends Context.Service<OembedCache, {
+  readonly get: (url: string) => Effect.Effect<Option.Option<{ data: Oembed, createdAt: Date }>, SqlError | OembedSchemaError>
+  readonly set: (url: string, data: Oembed) => Effect.Effect<void, SqlError>
+}>()("app/OembedCache") {}
 
 export const OembedCacheLive = Layer.effect(
   OembedCache,
@@ -62,14 +59,14 @@ export const OembedCacheLive = Layer.effect(
 
             const { created_at, oembed_url, ...row } = rows[0]
 
-            const data = yield* Schema.decodeUnknown(OembedSchema)({
+            const data = yield* Schema.decodeUnknownEffect(OembedSchema)({
               ...row,
               _tag: "app/Oembed",
             }).pipe(
               Effect.catchTag(
-                "ParseError",
+                "SchemaError",
                 error => Effect.fail(new OembedSchemaError({
-                  message: `Failed to decode Oembed data for URL ${oembedUrl}:\n${error instanceof Error ? error.message : String(error)}`,
+                  message: `Failed to decode Oembed data for URL ${oembedUrl}:\n${error.message}`,
                   cause: error,
                 }),
                 ),
